@@ -222,7 +222,19 @@ export type Pick = {
   /** hours for a good result (advice) */
   need: number
   moonHurts: boolean
+  /** the best stretch of that night: the hours it needs (or all it has) around its highest point */
+  win: [number, number] | null
   score: number
+}
+
+/** the hours the target needs (or all it has) centred on its highest point, kept inside the time it is above
+ *  MIN_ALT in the dark: the lowest airmass, the least gradient */
+export function bestWindow(n: Night, hours: number): [number, number] | null {
+  if (n.from === undefined || n.to === undefined || n.best === undefined) return null
+  const end = n.to + STEP
+  const len = Math.min(hours * 3600000, end - n.from)
+  const a = Math.max(n.from, Math.min(n.best - len / 2, end - len))
+  return [a, a + len]
 }
 
 /** the targets worth shooting on the night of `day`, best first. Ranked by the usable hours, how high the
@@ -242,7 +254,7 @@ export function bestTargets(objects: AtlasObject[], site: Site, day: Date): { pi
     // a night that covers what the target needs counts fully; more hours than that add little
     const cover = Math.min(usable, need) + 0.25 * Math.max(0, usable - need)
     const score = cover * height * (o.captured ? 0.55 : 1)
-    picks.push({ o, n, usable, need, moonHurts: dark && n.moonless < n.good - 0.4, score })
+    picks.push({ o, n, usable, need, moonHurts: dark && n.moonless < n.good - 0.4, win: bestWindow(n, Math.min(need, usable)), score })
   }
   picks.sort((a, b) => b.score - a.score)
   return { picks, sky }

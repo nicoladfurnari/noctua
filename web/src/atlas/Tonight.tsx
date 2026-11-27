@@ -3,9 +3,9 @@ import { Check, ChevronLeft, ChevronRight, MapPin, Moon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
-import { KIND_COLOR, type AtlasObject } from "./format"
+import { KIND_COLOR, KIND_IT, type AtlasObject } from "./format"
 import { SiteEditor } from "./Plan"
-import { bestTargets, fmtClock, fmtHours, MIN_ALT, type Site } from "./sky"
+import { bestTargets, fmtClock, fmtHours, MIN_ALT, type Pick, type Site } from "./sky"
 
 const KINDS: [key: string, label: string, test: (o: AtlasObject) => boolean][] = [
   ["all", "Tutti", () => true],
@@ -13,6 +13,15 @@ const KINDS: [key: string, label: string, test: (o: AtlasObject) => boolean][] =
   ["gal", "Galassie", (o) => o.kind === "galaxy"],
   ["clu", "Ammassi", (o) => o.kind === "cluster" || o.kind === "globular"],
 ]
+
+const SORTS: [key: string, label: string, cmp: (a: Pick, b: Pick) => number][] = [
+  ["score", "Consigliati", (a, b) => b.score - a.score],
+  ["usable", "Più ore utili", (a, b) => b.usable - a.usable || b.score - a.score],
+  ["need", "Meno ore che servono", (a, b) => a.need - b.need || b.score - a.score],
+  ["time", "Per orario migliore", (a, b) => (a.win?.[0] ?? Infinity) - (b.win?.[0] ?? Infinity)],
+]
+// the colours of the dots, in the order of the legend
+const LEGEND = ["nebula", "remnant", "planetary", "galaxy", "cluster", "globular", "dark"]
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 const sameDay = (a: Date, b: Date) => iso(a) === iso(b)
@@ -42,10 +51,15 @@ export function Tonight({
 }) {
   const [kind, setKind] = React.useState("all")
   const [todo, setTodo] = React.useState(false)
+  const [sort, setSort] = React.useState("score")
   const [editing, setEditing] = React.useState(false)
   const { picks, sky } = React.useMemo(() => bestTargets(objects, site, day), [objects, site, day])
   const test = KINDS.find(([k]) => k === kind)![2]
-  const shown = picks.filter((p) => test(p.o) && (!todo || !p.o.captured)).slice(0, 60)
+  const cmp = SORTS.find(([k]) => k === sort)![2]
+  const shown = picks
+    .filter((p) => test(p.o) && (!todo || !p.o.captured))
+    .slice(0, 60)
+    .sort(cmp)
   const today = sameDay(day, new Date())
   const move = (n: number) => onDay(new Date(day.getFullYear(), day.getMonth(), day.getDate() + n))
 
@@ -106,6 +120,28 @@ export function Tonight({
             da fare
           </label>
         </div>
+        <div className="tw:flex tw:items-center tw:gap-1.5 tw:text-[11.5px] tw:text-muted-foreground">
+          <span>Ordina</span>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="atlas-input tw:h-7 tw:min-w-0 tw:flex-1 tw:rounded-md tw:border tw:border-input tw:bg-background tw:px-1.5 tw:text-[12px] tw:text-foreground"
+          >
+            {SORTS.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="tw:flex tw:flex-wrap tw:gap-x-2.5 tw:gap-y-0.5 tw:text-[10.5px] tw:text-muted-foreground" title="Il pallino colorato indica il tipo di oggetto">
+          {LEGEND.map((k) => (
+            <span key={k} className="tw:inline-flex tw:items-center tw:gap-1">
+              <i className="tw:inline-block tw:size-1.5 tw:rounded-full" style={{ background: KIND_COLOR[k] }} />
+              {KIND_IT[k]}
+            </span>
+          ))}
+        </div>
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:border-t">
         {shown.map((p) => (
@@ -121,7 +157,7 @@ export function Tonight({
               p.o.id === selected && "tw:bg-accent"
             )}
           >
-            <i className="tw:mt-1.5 tw:ml-1 tw:inline-block tw:size-2 tw:shrink-0 tw:rounded-full" style={{ background: KIND_COLOR[p.o.kind] ?? KIND_COLOR.other }} />
+            <i className="tw:mt-1.5 tw:ml-1 tw:inline-block tw:size-2 tw:shrink-0 tw:rounded-full" style={{ background: KIND_COLOR[p.o.kind] ?? KIND_COLOR.other }} title={KIND_IT[p.o.kind]} />
             <span className="tw:min-w-0 tw:flex-1">
               <span className="tw:flex tw:items-center tw:gap-1.5 tw:text-[13px] tw:font-medium">
                 <span className="tw:truncate">
@@ -133,9 +169,20 @@ export function Tonight({
               <span className="tw:block tw:font-mono tw:text-[11.5px] tw:text-muted-foreground tw:tabular-nums">
                 <span className="tw:text-foreground">{fmtHours(p.usable)}</span> utili · servono ~{p.need} h
               </span>
+              {p.win && (
+                <span className="tw:block tw:text-[11.5px]" title="Le ore che servono (o tutte quelle che ha) attorno al punto più alto: meno atmosfera e meno gradiente">
+                  <span className="tw:text-muted-foreground">meglio </span>
+                  <span className="tw:font-mono tw:tabular-nums" style={{ color: "#f0a640" }}>
+                    {fmtClock(p.win[0])}–{fmtClock(p.win[1])}
+                  </span>
+                  <span className="tw:text-muted-foreground">
+                    {" "}· più alto alle {fmtClock(p.n.best)} ({Math.round(p.n.bestAlt)}°)
+                  </span>
+                </span>
+              )}
               <span className="tw:block tw:truncate tw:text-[11px] tw:text-muted-foreground">
-                {fmtClock(p.n.from)}–{fmtClock(p.n.to)} · più alto alle {fmtClock(p.n.best)} ({Math.round(p.n.bestAlt)}°)
-                {p.moonHurts && " · senza Luna solo queste ore"}
+                sopra {MIN_ALT}° {fmtClock(p.n.from)}–{fmtClock(p.n.to === undefined ? undefined : p.n.to + 600000)}
+                {p.moonHurts && " · senza Luna solo le ore utili"}
               </span>
             </span>
           </button>
