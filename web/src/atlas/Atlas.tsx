@@ -350,6 +350,17 @@ export function Atlas({ scene, active, thumbUrl, focus, onAdd, onRefresh, onRemo
               </div>
             ))}
           </div>
+          {scene?.sync && scene.sync.state !== "off" && (
+            <div
+              className="tw:mt-2 tw:flex tw:items-center tw:gap-1.5 tw:text-[10.5px] tw:text-muted-foreground"
+              title={scene.sync.state === "ok" ? `Registro condiviso in ${scene.sync.where}` : scene.sync.error}
+            >
+              <i className="tw:inline-block tw:size-1.5 tw:rounded-full" style={{ background: scene.sync.state === "ok" ? "#5fd08a" : "#f0a640" }} />
+              {scene.sync.state === "ok"
+                ? `condiviso fra i PC · ${scene.sync.when.slice(11, 16)}`
+                : "registro condiviso non raggiungibile: solo questo PC"}
+            </div>
+          )}
         </div>
         <Tabs value={tab} onValueChange={setTab} className="tw:min-h-0 tw:flex-1 tw:gap-0">
           <TabsList className="tw:m-2 tw:grid tw:h-8 tw:grid-cols-3 tw:bg-muted">
@@ -622,9 +633,10 @@ export function Atlas({ scene, active, thumbUrl, focus, onAdd, onRefresh, onRemo
                         </span>
                         <span className="tw:block tw:truncate tw:font-mono tw:text-[11px] tw:text-muted-foreground">
                           {s.kind === "final" ? s.file.split(/[\\/]/).pop() : `${fmtExposure(s.exposure_s)}${s.frames ? ` · ${s.frames} frame` : ""}`}
+                          {s.here === false && s.host ? ` · su ${s.host}` : ""}
                         </span>
                       </span>
-                      {s.kind !== "final" && onOpen && (
+                      {s.kind !== "final" && onOpen && s.here !== false && (
                         <Btn className="tw:px-2 tw:py-1" onClick={() => onOpen(s.file)} title="Apri in post-produzione">
                           Apri
                         </Btn>

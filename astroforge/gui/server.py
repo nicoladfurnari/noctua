@@ -213,6 +213,7 @@ def atlas_scene():
     """The 3D map: catalogue objects with a known distance + the registered targets (astroforge.atlas.scene).
     The first call also starts the background download of the sky previews of the targets still to do."""
     from .. import atlas
+    atlas.kick_sync(wait=3.0)               # the register shared by the PCs: up to 3 s, then what is here
     s = atlas.scene()
     todo = [o for o in s["objects"] if not o["captured"]]
     todo.sort(key=lambda o: (not str(o["name"]).startswith("M"), o["ly"]))

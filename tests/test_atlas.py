@@ -181,3 +181,65 @@ def test_prefetch_downloads_the_missing_previews_once(monkeypatch):
             break
         time.sleep(0.05)
     assert got == ["M 1", "M 2"]
+
+
+def _as_pc(monkeypatch, tmp_path, name, shared):
+    """Act as PC `name`: its own register folder and hostname, the shared folder."""
+    monkeypatch.setenv("ASTROFORGE_ATLAS", str(tmp_path / name))
+    monkeypatch.setenv("ASTROFORGE_ATLAS_SHARED", str(shared))
+    monkeypatch.setattr(atlas.socket, "gethostname", lambda: name)
+
+
+def test_two_pcs_share_one_register(tmp_path, monkeypatch):
+    shared = tmp_path / "condivisa"
+    monkeypatch.setattr(atlas, "kick_sync", lambda wait=0.0: atlas.SYNC)       # sync by hand, step by step
+    _as_pc(monkeypatch, tmp_path, "pc-casa", shared)
+    atlas.record("M42", file=r"D:\Astro\M42\stack.fits", exposure_s=3600, thumb=b"jpg-casa")
+    atlas.record("M31", file=r"D:\Astro\M31\final.jpg", kind="final", thumb=b"jpg-m31")
+    assert atlas.sync()["state"] == "ok" and (shared / "atlas.json").is_file()
+
+    _as_pc(monkeypatch, tmp_path, "pc-gpu", shared)
+    atlas.record("M42", file="/srv/dati/noctua/M42/stack.fits", exposure_s=7200)
+    atlas.sync()
+    s = atlas.scene()
+    m42 = next(o for o in s["objects"] if o["name"] == "M42")
+    assert m42["exposure_s"] == 10800 and len(m42["sessions"]) == 2             # the results add up
+    assert {x["host"] for x in m42["sessions"]} == {"pc-casa", "pc-gpu"}
+    assert [x["here"] for x in m42["sessions"] if x["host"] == "pc-casa"] == [False]   # the other PC's file is not here
+    m31 = next(o for o in s["objects"] if o["name"] == "M31")
+    assert (atlas.folder() / m31["thumb"]).read_bytes() == b"jpg-m31"           # thumbnails travel too
+
+    assert atlas.remove(m31["key"])                                            # removed on the GPU PC...
+    atlas.sync()
+    _as_pc(monkeypatch, tmp_path, "pc-casa", shared)
+    atlas.sync()                                                               # ...gone on the other as well
+    s = atlas.scene()
+    assert not any(o["captured"] and o["name"] == "M31" for o in s["objects"])
+    assert next(o for o in s["objects"] if o["name"] == "M42")["exposure_s"] == 10800
+    assert not (atlas.folder() / atlas.thumb_name(r"D:\Astro\M31\final.jpg")).exists()
+
+    time.sleep(1.1)                                                            # registered again, later: back
+    atlas.record("M31", file=r"D:\Astro\M31\final.jpg", kind="final")
+    atlas.sync()
+    assert any(o["captured"] and o["name"] == "M31" for o in atlas.scene()["objects"])
+
+
+def test_an_unreachable_shared_folder_leaves_the_register_local(tmp_path, monkeypatch):
+    bad = tmp_path / "file_not_folder"
+    bad.write_text("x")
+    monkeypatch.setattr(atlas, "kick_sync", lambda wait=0.0: atlas.SYNC)
+    _as_pc(monkeypatch, tmp_path, "pc-casa", bad / "atlante")
+    atlas.record("M8", file=r"D:\Astro\M8\stack.fits")
+    st = atlas.sync()
+    assert st["state"] == "error" and st["error"]
+    assert any(o["captured"] and o["name"] == "M8" for o in atlas.scene()["objects"])
+
+
+def test_an_old_register_gets_ids_and_merging_is_symmetric(tmp_path):
+    old = {"targets": {"NGC 1976": {"key": "NGC 1976", "name": "M42", "ra": 83.8, "dec": -5.4, "catalog": "NGC 1976",
+                                    "sessions": [{"file": "a.fits", "kind": "stack", "when": "2026-11-01 10:00:00"}]}}}
+    fixed = atlas._fix(old, on="pc-casa")
+    s = fixed["targets"]["NGC 1976"]["sessions"][0]
+    assert s["host"] == "pc-casa" and s["id"] == atlas.session_id("a.fits", "pc-casa")
+    b = {"targets": {}, "removed": {s["id"]: "2026-11-02 00:00:00"}}
+    assert atlas.merge(fixed, b) == atlas.merge(b, fixed) == {"targets": {}, "removed": b["removed"]}

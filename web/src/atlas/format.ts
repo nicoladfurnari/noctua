@@ -7,6 +7,10 @@ export type Session = {
   frames: number | null
   filters: string[]
   thumb: string
+  id?: string
+  host?: string
+  /** the file is on this PC (results made on the other PC can be seen, not opened) */
+  here?: boolean
 }
 
 export type AtlasObject = {
@@ -39,6 +43,9 @@ export type AtlasScene = {
   objects: AtlasObject[]
   stats: { targets: number; results: number; exposure_s: number; nearest: string; farthest: string; catalogue: number }
   site?: { name: string; lat: number; lon: number }
+  /** the register shared by the PCs: off, ok (where, when) or error */
+  sync?: { state: string; where: string; when: string; error: string }
+  host?: string
 }
 
 const nf = (v: number, d = 0) => v.toLocaleString("it-IT", { maximumFractionDigits: d })

@@ -12,6 +12,8 @@ import csv
 import hashlib
 import json
 import os
+import shutil
+import socket
 import threading
 import time
 from functools import lru_cache
@@ -94,22 +96,54 @@ def _describe(o, ly=None, known=True):
 
 
 # ------------------------------------------------------------------ the register
+# Every result has an id (host + file) and the removals leave a tombstone (id -> when): two copies of the register
+# (this PC and the shared folder, see sync) merge without conflicts, the results add up and a removal holds
+# everywhere. The same file registered again later than its removal comes back.
 def _path():
     return folder() / "atlas.json"
 
 
-def load():
+def host():
+    return (socket.gethostname() or "pc").lower()
+
+
+def session_id(file, on=None):
+    return hashlib.sha1(f"{on or host()}|{os.path.normcase(os.path.abspath(str(file)))}".encode()).hexdigest()[:16]
+
+
+def _fix(data, on=None):
+    """Older registers: results without id / host get this PC's (the register was written here)."""
+    if not isinstance(data, dict) or not isinstance(data.get("targets"), dict):
+        return {"targets": {}, "removed": {}}
+    if not isinstance(data.get("removed"), dict):
+        data["removed"] = {}
+    for t in data["targets"].values():
+        for s in t.get("sessions", []):
+            if not s.get("id"):
+                s["host"] = s.get("host") or on or host()
+                s["id"] = session_id(s["file"], s["host"])
+    return data
+
+
+def _read(path):
     try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) and isinstance(data.get("targets"), dict) else {"targets": {}}
+        return _fix(json.loads(Path(path).read_text(encoding="utf-8")))
     except (OSError, ValueError):
-        return {"targets": {}}
+        return {"targets": {}, "removed": {}}
+
+
+def load():
+    return _read(_path())
+
+
+def _write(path, data):
+    tmp = Path(path).with_suffix(f".{host()}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _save(data):
-    tmp = _path().with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, _path())
+    _write(_path(), data)
 
 
 def thumb_name(file):
@@ -131,7 +165,9 @@ def record(name, ra=None, dec=None, *, file, kind="stack", exposure_s=None, fram
         key = "pos:" + shown.lower()
     else:
         return None
-    session = {"file": str(file), "kind": kind, "when": time.strftime("%Y-%m-%d %H:%M:%S"), "date": date or "",
+    sid = session_id(file)
+    session = {"id": sid, "host": host(), "file": str(file), "kind": kind,
+               "when": time.strftime("%Y-%m-%d %H:%M:%S"), "date": date or "",
                "exposure_s": float(exposure_s) if exposure_s else None, "frames": int(frames) if frames else None,
                "filters": list(filters or []), "thumb": ""}
     with _LOCK:
@@ -139,14 +175,17 @@ def record(name, ra=None, dec=None, *, file, kind="stack", exposure_s=None, fram
             session["thumb"] = thumb_name(file)
             (folder() / session["thumb"]).write_bytes(thumb)
         data = load()
+        for other in data["targets"].values():          # the same file under another subject: moved here
+            other["sessions"] = [s for s in other["sessions"] if s.get("id") != sid]
+        data["targets"] = {k: v for k, v in data["targets"].items() if v["sessions"]}
+        data["removed"].pop(sid, None)
         t = data["targets"].setdefault(key, {"key": key, "name": shown, "ra": float(ra), "dec": float(dec),
                                              "catalog": o["id"] if o else "", "sessions": []})
         t["name"], t["ra"], t["dec"] = shown, float(ra), float(dec)
-        same = os.path.normcase(os.path.abspath(str(file)))
-        t["sessions"] = [s for s in t["sessions"] if os.path.normcase(os.path.abspath(s["file"])) != same]
         t["sessions"].append(session)
         _save(data)
-        return t
+    kick_sync()
+    return t
 
 
 def remove(key, file=None):
@@ -159,15 +198,160 @@ def remove(key, file=None):
         gone = t["sessions"] if file is None else [s for s in t["sessions"] if s["file"] == file]
         if file is not None and not gone:
             return False
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        for s in gone:
+            data["removed"][s["id"]] = now
         t["sessions"] = [s for s in t["sessions"] if s not in gone]
         if not t["sessions"]:
             data["targets"].pop(key)
-        used = {s["thumb"] for x in data["targets"].values() for s in x["sessions"]}
-        for s in gone:
-            if s.get("thumb") and s["thumb"] not in used:
-                (folder() / s["thumb"]).unlink(missing_ok=True)
+        _drop_unused_thumbs(data, folder(), gone)
         _save(data)
-        return True
+    kick_sync()
+    return True
+
+
+def _drop_unused_thumbs(data, where, gone):
+    used = {s.get("thumb") for x in data["targets"].values() for s in x["sessions"]}
+    for s in gone:
+        if s.get("thumb") and s["thumb"] not in used:
+            (Path(where) / s["thumb"]).unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ one register on every PC (shared folder)
+def merge(a, b):
+    """The union of two registers: results by id (the later 'when' wins), removals by id (the later wins); a
+    result removed after it was registered is dropped, and so is a target left without results."""
+    removed = dict(a.get("removed", {}))
+    for sid, when in b.get("removed", {}).items():
+        if when > removed.get(sid, ""):
+            removed[sid] = when
+    targets, owner = {}, {}
+    for reg in (a, b):
+        for key, t in reg["targets"].items():
+            mt = targets.setdefault(key, {k: v for k, v in t.items() if k != "sessions"} | {"sessions": []})
+            for s in t["sessions"]:
+                old = owner.get(s["id"])
+                if old is not None:
+                    if s.get("when", "") <= old[1].get("when", ""):
+                        continue
+                    targets[old[0]]["sessions"].remove(old[1])
+                mt["sessions"].append(s)
+                owner[s["id"]] = (key, s)
+    out = {}
+    for key, t in targets.items():
+        t["sessions"] = sorted((s for s in t["sessions"] if s.get("when", "") > removed.get(s["id"], "")),
+                               key=lambda s: s.get("when", ""))
+        if t["sessions"]:
+            out[key] = t
+    # tombstones are kept a year: long enough for a PC that stayed off to catch up
+    cut = time.strftime("%Y-%m-%d", time.localtime(time.time() - 365 * 86400))
+    return {"targets": out, "removed": {k: v for k, v in removed.items() if v >= cut}}
+
+
+def shared_folders():
+    """Where the shared register lives, first reachable wins: ASTROFORGE_ATLAS_SHARED (paths separated by ';'),
+    else "atlas_shared" in config.json (a path or a list: the same folder reached from home and from away)."""
+    env = os.environ.get("ASTROFORGE_ATLAS_SHARED")
+    if env is not None:
+        return [p for p in env.split(";") if p.strip()]
+    try:
+        from .pipeline import load_config
+        v = load_config().get("atlas_shared") or []
+    except Exception:
+        v = []
+    return [v] if isinstance(v, str) else [str(p) for p in v if p]
+
+
+def _login():
+    """config.json "atlas_shared_login": {"user", "password"} for a Windows share (a path that starts with two
+    backslashes, then host and share)."""
+    try:
+        from .pipeline import load_config
+        v = load_config().get("atlas_shared_login") or {}
+        return v if isinstance(v, dict) and v.get("user") else None
+    except Exception:
+        return None
+
+
+_CONNECTED = set()
+
+
+def _connect(d):
+    """Windows: open the share with the user and password of config.json (once per run), so the register is
+    reachable without mapping a drive or storing credentials by hand. Elsewhere, or without a login: nothing."""
+    d = str(d)
+    if os.name != "nt" or not d.startswith("\\\\"):
+        return
+    share = "\\\\" + "\\".join(d.lstrip("\\").split("\\")[:2])
+    login = _login()
+    if not login or share in _CONNECTED:
+        return
+    import subprocess
+    r = subprocess.run(["net", "use", share, str(login.get("password", "")), "/user:" + str(login["user"]),
+                        "/persistent:no"], capture_output=True, text=True, timeout=30,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out = (r.stdout + r.stderr).lower()
+    if r.returncode == 0 or "1219" in out:      # 1219: already connected (with these or other credentials)
+        _CONNECTED.add(share)
+
+
+SYNC = {"state": "off", "where": "", "when": "", "error": ""}
+_SYNC_LOCK = threading.Lock()
+
+
+def sync():
+    """Merge this PC's register with the shared one, both ways, thumbnails included. Without a shared folder,
+    or when it cannot be reached, the register stays local and the next sync catches up."""
+    dirs = shared_folders()
+    if not dirs:
+        SYNC.update(state="off", where="", error="")
+        return SYNC
+    with _SYNC_LOCK:
+        err = ""
+        for d in dirs:
+            try:
+                _connect(d)
+                d = Path(d)
+                d.mkdir(parents=True, exist_ok=True)
+                with _LOCK:
+                    mine = load()
+                    theirs = _read(d / "atlas.json")
+                    both = merge(mine, theirs)
+                    used = {s["thumb"] for t in both["targets"].values() for s in t["sessions"] if s.get("thumb")}
+                    for name in used:                     # thumbnails both ways
+                        here, there = folder() / name, d / name
+                        if not here.is_file() and there.is_file():
+                            shutil.copyfile(there, here)
+                        elif here.is_file() and not there.is_file():
+                            shutil.copyfile(here, there)
+                    for place in (folder(), d):           # thumbnails of results removed (here or elsewhere)
+                        for f in place.glob("*.jpg"):
+                            if len(f.stem) == 16 and f.name not in used:
+                                f.unlink(missing_ok=True)
+                    if both != mine:
+                        _save(both)
+                    if both != theirs:
+                        _write(d / "atlas.json", both)
+                SYNC.update(state="ok", where=str(d), when=time.strftime("%Y-%m-%d %H:%M:%S"), error="")
+                return SYNC
+            except (OSError, ValueError) as e:
+                err = f"{d}: {e.strerror or e}" if isinstance(e, OSError) else f"{d}: {e}"
+            except Exception as e:                    # noqa - net use timeout and the like: try the next path
+                err = f"{d}: {type(e).__name__}"
+        SYNC.update(state="error", where=str(dirs[0]), error=err)
+        return SYNC
+
+
+def kick_sync(wait=0.0):
+    """Sync in the background (a shared folder out of reach can block for tens of seconds on Windows); wait up
+    to `wait` seconds for it."""
+    if not shared_folders():
+        return SYNC
+    th = threading.Thread(target=sync, daemon=True, name="atlas-sync")
+    th.start()
+    if wait:
+        th.join(wait)
+    return SYNC
 
 
 # ------------------------------------------------------------------ observing site and sky previews
@@ -360,6 +544,8 @@ def scene():
                  "xyz": [round(c, 3) for c in galactic_xyz(t["ra"], t["dec"], 3e3)], "size_arcmin": None,
                  "size2_arcmin": None, "mag": None}
         ss = sorted(t["sessions"], key=lambda s: s.get("when", ""))
+        for s_ in ss:                     # results made on another PC: the file is not here to open
+            s_["here"] = s_.get("host", host()) == host() or os.path.exists(s_["file"])
         finals = [s for s in ss if s["kind"] == "final" and s.get("thumb")]
         best = (finals or [s for s in ss if s.get("thumb")] or [None])[-1]
         # integration time: every result that carries one (an export registered by Noctua has none: its time is
@@ -383,4 +569,5 @@ def scene():
              "nearest": min(got, key=lambda o: o["ly"])["id"] if got else "",
              "farthest": max(got, key=lambda o: o["ly"])["id"] if got else "",
              "catalogue": len(objects) - len(got)}
-    return {"objects": sorted(objects.values(), key=lambda o: o["ly"]), "stats": stats, "site": site()}
+    return {"objects": sorted(objects.values(), key=lambda o: o["ly"]), "stats": stats, "site": site(),
+            "sync": dict(SYNC), "host": host()}
