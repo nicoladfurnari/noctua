@@ -308,6 +308,12 @@ def sync():
         return SYNC
     with _SYNC_LOCK:
         err = ""
+        # the path that worked last time first: one out of reach (another network) can take ~40 s to fail
+        try:
+            last = (folder() / "shared_last.txt").read_text(encoding="utf-8").strip()
+        except OSError:
+            last = ""
+        dirs = sorted(dirs, key=lambda x: x != last)
         for d in dirs:
             try:
                 _connect(d)
@@ -333,6 +339,11 @@ def sync():
                     if both != theirs:
                         _write(d / "atlas.json", both)
                 SYNC.update(state="ok", where=str(d), when=time.strftime("%Y-%m-%d %H:%M:%S"), error="")
+                if str(d) != last:
+                    try:
+                        (folder() / "shared_last.txt").write_text(str(d), encoding="utf-8")
+                    except OSError:
+                        pass
                 return SYNC
             except (OSError, ValueError) as e:
                 err = f"{d}: {e.strerror or e}" if isinstance(e, OSError) else f"{d}: {e}"

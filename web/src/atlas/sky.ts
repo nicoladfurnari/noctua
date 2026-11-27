@@ -214,14 +214,82 @@ export function advice(o: AtlasObject): Advice {
 /** subjects that suffer from moonlight: shot in broadband, so only the hours without the Moon count */
 export const wantsDarkSky = (o: AtlasObject) => o.kind === "galaxy" || o.kind === "dark" || o.type === "RfN"
 
+// ------------------------------------------------------------------ "Stanotte": full frame, fast lenses up to 135 mm
+
+/** reference kit of the "Stanotte" list: full frame (36 x 24 mm) with fast primes up to 135 mm */
+export const LENS_STEPS = [14, 20, 24, 28, 35, 50, 85, 105, 135]
+const SENSOR_SHORT_MM = 24
+/** the list is split in three bands of suggested focal length: under 20 mm, 20 to 80 mm, over 80 mm */
+export const FOCAL_BANDS: [number, number] = [20, 80]
+/** fast lenses (f/1.4-2.8) on full frame: about half the hours of the small refractor behind `advice` */
+export const FAST_LENS = 0.5
+
+/** the longest lens that fits the target whole, with some sky around it (1.6x), on the short side of the sensor;
+ *  the note says when even the longest lens leaves it small in the frame */
+export function focalFor(sizeArcmin: number | null | undefined): { mm: number; note: string } {
+  const lo = LENS_STEPS[0]
+  const hi = LENS_STEPS[LENS_STEPS.length - 1]
+  if (!sizeArcmin || sizeArcmin <= 0) return { mm: hi, note: "" }
+  const deg = sizeArcmin / 60
+  const f = SENSOR_SHORT_MM / 2 / Math.tan(((deg * 1.6) / 2) * RAD)
+  if (f <= lo) return { mm: lo, note: "mosaico" }
+  const fit = LENS_STEPS.filter((z) => z <= Math.min(f, hi))
+  const mm = fit.length ? fit[fit.length - 1] : lo
+  const frac = deg / ((2 * Math.atan(SENSOR_SHORT_MM / 2 / mm)) / RAD)
+  return { mm, note: frac < 0.04 ? "molto piccolo" : frac < 0.12 ? "piccolo: ritaglia" : "" }
+}
+export const focalBand = (mm: number) => (mm < FOCAL_BANDS[0] ? 0 : mm <= FOCAL_BANDS[1] ? 1 : 2)
+
+// Wide fields that the catalogue (single objects, nearly all under a degree) does not have: without them nothing
+// would be left under 80 mm. [name, detail, RA hours, Dec J2000, side to fit in degrees, kind, hours with a fast
+// lens, spoiled by the Moon]
+const WIDE: [string, string, number, number, number, string, number, boolean][] = [
+  ["Orione", "costellazione intera e Anello di Barnard", 5.57, -1.0, 16, "nebula", 2, true],
+  ["Cintura e Spada di Orione", "M42, Testa di Cavallo, Fiamma", 5.6, -3.0, 6, "nebula", 1.5, true],
+  ["Anello di Lambda Orionis", "attorno a Meissa (Sh2-264)", 5.58, 9.9, 10, "nebula", 3, true],
+  ["Pleiadi e California", "M45 e NGC 1499 nello stesso campo", 3.92, 30.3, 14, "nebula", 2, true],
+  ["Pleiadi e Iadi", "il Toro con Aldebaran", 4.12, 20.0, 13, "cluster", 1, true],
+  ["Nubi oscure del Toro", "polveri fra Pleiadi e Auriga", 4.5, 26.0, 12, "dark", 4, true],
+  ["Doppio Ammasso, Cuore e Anima", "fra Perseo e Cassiopea", 2.6, 59.6, 7, "nebula", 2, true],
+  ["Via Lattea di Cassiopea e Perseo", "", 1.85, 60.0, 28, "milkyway", 1.5, true],
+  ["Auriga", "M36, M37, M38 e Stella Fiammeggiante", 5.57, 34.2, 8, "cluster", 1.5, true],
+  ["Rosetta e Albero di Natale", "Unicorno: NGC 2237, NGC 2264, Cono", 6.61, 7.4, 7, "nebula", 2, true],
+  ["Andromeda e Triangolo", "M31 e M33 nello stesso campo", 1.13, 36.0, 16, "galaxy", 1.5, true],
+  ["Cigno", "Nord America, Sadr e Velo", 20.67, 38.5, 16, "nebula", 2, true],
+  ["Ammasso di Alfa Persei", "Melotte 20", 3.45, 49.9, 5, "cluster", 0.5, false],
+  ["Ammasso della Chioma", "Melotte 111", 12.37, 26.0, 6, "cluster", 0.5, false],
+  ["Via Lattea invernale", "Gemelli, Orione, Unicorno", 6.33, 8.0, 40, "milkyway", 1.5, true],
+  ["Via Lattea estiva", "Cigno, Aquila, Scudo", 19.5, 15.0, 45, "milkyway", 1.5, true],
+  ["Scudo e Aquila", "la nube stellare dello Scudo", 18.75, -3.0, 20, "milkyway", 1.5, true],
+]
+const WIDE_HOURS = new Map(WIDE.map((w) => ["wf:" + w[0], w[6]]))
+const WIDE_DARK = new Set(WIDE.filter((w) => w[7]).map((w) => "wf:" + w[0]))
+export const WIDE_FIELDS: AtlasObject[] = WIDE.map(([name, common, ra, dec, side, kind]) => ({
+  id: "wf:" + name, name, names: [name], common, type: "campo", kind, ra: ra * 15, dec, l: 0, b: 0, ly: 0,
+  known: false, xyz: [0, 0, 0], size_arcmin: side * 60, size2_arcmin: side * 60, mag: null, captured: false,
+}))
+/** a wide field of the list, not an object of the atlas (nothing to open or fly to) */
+export const isWide = (o: AtlasObject) => o.id.startsWith("wf:")
+
+/** for the list (full frame without filters): the Moon spoils everything faint, emission nebulae included;
+ *  clusters and planetaries (small and bright) cope */
+const moonSpoils = (o: AtlasObject) =>
+  isWide(o) ? WIDE_DARK.has(o.id) : wantsDarkSky(o) || o.kind === "nebula" || o.kind === "remnant"
+
 export type Pick = {
   o: AtlasObject
   n: Night
-  /** hours that count on that night: above MIN_ALT in the dark, without the Moon for galaxies and the like */
+  /** hours that count on that night: above MIN_ALT in the dark, without the Moon for what the Moon spoils */
   usable: number
-  /** hours for a good result (advice) */
+  /** hours for a good result with a fast lens (advice x FAST_LENS; wide fields: their own) */
   need: number
   moonHurts: boolean
+  /** red: spoiled by the Moon, and that night the hours without it are not enough (better avoided) */
+  moonBad: boolean
+  /** suggested lens (full frame, fast primes up to 135 mm), its note and its band (0, 1, 2) */
+  focal: number
+  focalNote: string
+  band: number
   /** the best stretch of that night: the hours it needs (or all it has) around its highest point */
   win: [number, number] | null
   score: number
@@ -237,24 +305,30 @@ export function bestWindow(n: Night, hours: number): [number, number] | null {
   return [a, a + len]
 }
 
-/** the targets worth shooting on the night of `day`, best first. Ranked by the usable hours, how high the
- *  object gets (less sky to look through) and whether it is still to do; at least an hour and a half. */
+/** every target in the sky on the night of `day` (dark, above MIN_ALT for at least an hour and a half), wide
+ *  fields included, best first. Ranked by the usable hours, how high the object gets (less sky to look through)
+ *  and whether it is still to do; the ones the Moon spoils that night come out red (moonBad), not hidden. */
 export function bestTargets(objects: AtlasObject[], site: Site, day: Date): { picks: Pick[]; sky: NightSky } {
   const sky = nightSky(site, day)
   const picks: Pick[] = []
-  for (const o of objects) {
+  for (const o of [...objects, ...WIDE_FIELDS]) {
     if (o.kind === "star" || o.kind === "other") continue
     const n = nightOf(o, site, sky)
     if (n.good < 1.5) continue
-    const dark = wantsDarkSky(o)
+    const dark = moonSpoils(o)
     const usable = dark ? n.moonless : n.good
-    if (usable < 1.5) continue
-    const need = advice(o).good
+    const need = isWide(o) ? WIDE_HOURS.get(o.id) ?? 2 : Math.max(0.5, nice(advice(o).good * FAST_LENS))
+    const moonBad = dark && usable < Math.min(1.5, need)
+    const { mm, note } = focalFor(o.size_arcmin)
     const height = 0.5 + 0.5 * Math.sin(Math.max(MIN_ALT, n.bestAlt) * RAD)
     // a night that covers what the target needs counts fully; more hours than that add little
     const cover = Math.min(usable, need) + 0.25 * Math.max(0, usable - need)
     const score = cover * height * (o.captured ? 0.55 : 1)
-    picks.push({ o, n, usable, need, moonHurts: dark && n.moonless < n.good - 0.4, win: bestWindow(n, Math.min(need, usable)), score })
+    picks.push({
+      o, n, usable, need, moonHurts: dark && n.moonless < n.good - 0.4, moonBad,
+      focal: mm, focalNote: note, band: focalBand(mm),
+      win: bestWindow(n, Math.min(need, moonBad ? n.good : usable)), score,
+    })
   }
   picks.sort((a, b) => b.score - a.score)
   return { picks, sky }

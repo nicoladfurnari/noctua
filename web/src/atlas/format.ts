@@ -106,6 +106,7 @@ export const KIND_IT: Record<string, string> = {
   dark: "Nebulosa oscura",
   remnant: "Resto di supernova",
   planetary: "Nebulosa planetaria",
+  milkyway: "Via Lattea",
   star: "Stella",
   other: "Oggetto",
 }
@@ -118,6 +119,7 @@ export const KIND_COLOR: Record<string, string> = {
   dark: "#8a8478",
   remnant: "#c9a0ff",
   planetary: "#7fe0c0",
+  milkyway: "#cdc3ec",
   star: "#ffffff",
   other: "#a8a296",
 }

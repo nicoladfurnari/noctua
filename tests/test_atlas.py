@@ -243,3 +243,16 @@ def test_an_old_register_gets_ids_and_merging_is_symmetric(tmp_path):
     assert s["host"] == "pc-casa" and s["id"] == atlas.session_id("a.fits", "pc-casa")
     b = {"targets": {}, "removed": {s["id"]: "2026-11-02 00:00:00"}}
     assert atlas.merge(fixed, b) == atlas.merge(b, fixed) == {"targets": {}, "removed": b["removed"]}
+
+
+def test_the_shared_path_that_worked_is_tried_first(tmp_path, monkeypatch):
+    bad, good = tmp_path / "file_not_folder", tmp_path / "condivisa"
+    bad.write_text("x")
+    monkeypatch.setattr(atlas, "kick_sync", lambda wait=0.0: atlas.SYNC)
+    _as_pc(monkeypatch, tmp_path, "pc-casa", f"{bad / 'x'};{good}")
+    tried = []
+    real = atlas._connect
+    monkeypatch.setattr(atlas, "_connect", lambda d: (tried.append(str(d)), real(d)))
+    assert atlas.sync()["state"] == "ok" and tried == [str(bad / "x"), str(good)]
+    tried.clear()
+    assert atlas.sync()["state"] == "ok" and tried == [str(good)]

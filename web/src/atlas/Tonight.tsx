@@ -5,14 +5,19 @@ import { cn } from "@/lib/utils"
 
 import { KIND_COLOR, KIND_IT, type AtlasObject } from "./format"
 import { SiteEditor } from "./Plan"
-import { bestTargets, fmtClock, fmtHours, MIN_ALT, type Pick, type Site } from "./sky"
+import { bestTargets, FOCAL_BANDS, fmtClock, fmtHours, isWide, LENS_STEPS, MIN_ALT, type Pick, type Site } from "./sky"
 
 const KINDS: [key: string, label: string, test: (o: AtlasObject) => boolean][] = [
   ["all", "Tutti", () => true],
   ["neb", "Nebulose", (o) => ["nebula", "remnant", "planetary", "dark"].includes(o.kind)],
   ["gal", "Galassie", (o) => o.kind === "galaxy"],
   ["clu", "Ammassi", (o) => o.kind === "cluster" || o.kind === "globular"],
+  ["mw", "Via Lattea", (o) => o.kind === "milkyway"],
 ]
+// the list in three bands of suggested focal length (full frame, fast lenses up to 135 mm)
+const BANDS = [`Sotto ${FOCAL_BANDS[0]} mm`, `Da ${FOCAL_BANDS[0]} a ${FOCAL_BANDS[1]} mm`, `Oltre ${FOCAL_BANDS[1]} mm`]
+const GOOD = "#4fd08a"
+const BAD = "#ff6b5e"
 
 const SORTS: [key: string, label: string, cmp: (a: Pick, b: Pick) => number][] = [
   ["score", "Consigliati", (a, b) => b.score - a.score],
@@ -56,12 +61,64 @@ export function Tonight({
   const { picks, sky } = React.useMemo(() => bestTargets(objects, site, day), [objects, site, day])
   const test = KINDS.find(([k]) => k === kind)![2]
   const cmp = SORTS.find(([k]) => k === sort)![2]
-  const shown = picks
-    .filter((p) => test(p.o) && (!todo || !p.o.captured))
-    .slice(0, 60)
-    .sort(cmp)
+  const shown = picks.filter((p) => test(p.o) && (!todo || !p.o.captured)).sort(cmp)
   const today = sameDay(day, new Date())
   const move = (n: number) => onDay(new Date(day.getFullYear(), day.getMonth(), day.getDate() + n))
+
+  const row = (p: Pick) => (
+    <button
+      key={p.o.id}
+      type="button"
+      onClick={() => !isWide(p.o) && onPick(p.o.id)}
+      onDoubleClick={() => !isWide(p.o) && onFly(p.o.id)}
+      onMouseEnter={() => !isWide(p.o) && onHover(p.o.id)}
+      onMouseLeave={() => onHover(null)}
+      title={isWide(p.o) ? "Zona di grande campo: non è un oggetto dell'atlante" : undefined}
+      className={cn(
+        "atlas-row tw:flex tw:w-full tw:items-start tw:gap-2.5 tw:border-0 tw:border-b tw:border-border tw:bg-transparent tw:px-3 tw:py-2 tw:text-left tw:text-foreground tw:transition-colors tw:hover:bg-accent/60",
+        p.o.id === selected && "tw:bg-accent"
+      )}
+    >
+      <i className="tw:mt-1.5 tw:ml-1 tw:inline-block tw:size-2 tw:shrink-0 tw:rounded-full" style={{ background: KIND_COLOR[p.o.kind] ?? KIND_COLOR.other }} title={KIND_IT[p.o.kind]} />
+      <span className="tw:min-w-0 tw:flex-1">
+        <span className="tw:flex tw:items-center tw:gap-1.5 tw:text-[13px] tw:font-medium">
+          <span className="tw:truncate" style={p.o.captured ? undefined : { color: p.moonBad ? BAD : GOOD }}>
+            {p.moonBad && <Moon className="tw:mr-1 tw:inline tw:size-3 tw:align-[-1px]" aria-label="con la Luna" />}
+            {p.o.name}
+            {p.o.common && <span className="tw:ml-1.5 tw:font-normal tw:text-muted-foreground">{p.o.common}</span>}
+          </span>
+          {p.o.captured && <Check className="tw:size-3.5 tw:shrink-0 tw:text-muted-foreground" aria-label="già fotografato" />}
+        </span>
+        <span className="tw:block tw:font-mono tw:text-[11.5px] tw:text-muted-foreground tw:tabular-nums">
+          {p.moonBad ? (
+            <span style={{ color: BAD }}>con la Luna meglio evitare</span>
+          ) : (
+            <>
+              <span className="tw:text-foreground">{fmtHours(p.usable)}</span> utili
+            </>
+          )}{" "}
+          · servono ~{fmtHours(p.need)}
+          {p.moonBad && ` · senza Luna ${fmtHours(p.usable)}`}
+        </span>
+        {p.win && (
+          <span className="tw:block tw:text-[11.5px]" title="Le ore che servono (o tutte quelle che ha) attorno al punto più alto: meno atmosfera e meno gradiente">
+            <span className="tw:text-muted-foreground">meglio </span>
+            <span className="tw:font-mono tw:tabular-nums" style={{ color: "#f0a640" }}>
+              {fmtClock(p.win[0])}–{fmtClock(p.win[1])}
+            </span>
+            <span className="tw:text-muted-foreground">
+              {" "}· più alto alle {fmtClock(p.n.best)} ({Math.round(p.n.bestAlt)}°)
+            </span>
+          </span>
+        )}
+        <span className="tw:block tw:truncate tw:text-[11px] tw:text-muted-foreground">
+          sopra {MIN_ALT}° {fmtClock(p.n.from)}–{fmtClock(p.n.to === undefined ? undefined : p.n.to + 600000)}
+          {" "}· {p.focal} mm{p.focalNote && ` (${p.focalNote})`}
+          {p.moonHurts && !p.moonBad && " · senza Luna solo le ore utili"}
+        </span>
+      </span>
+    </button>
+  )
 
   return (
     <div className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
@@ -134,6 +191,13 @@ export function Tonight({
             ))}
           </select>
         </div>
+        <div className="tw:flex tw:flex-wrap tw:gap-x-2.5 tw:gap-y-0.5 tw:text-[10.5px] tw:text-muted-foreground">
+          <span style={{ color: GOOD }}>verde: buono stanotte</span>
+          <span style={{ color: BAD }}>rosso: con la Luna meglio evitare</span>
+          <span title="Focale consigliata e ore che servono sono per una full frame con obiettivi luminosi (f/1,4-2,8); la scheda dell'oggetto le dà per un piccolo rifrattore">
+            full frame, obiettivi fino a {LENS_STEPS[LENS_STEPS.length - 1]} mm
+          </span>
+        </div>
         <div className="tw:flex tw:flex-wrap tw:gap-x-2.5 tw:gap-y-0.5 tw:text-[10.5px] tw:text-muted-foreground" title="Il pallino colorato indica il tipo di oggetto">
           {LEGEND.map((k) => (
             <span key={k} className="tw:inline-flex tw:items-center tw:gap-1">
@@ -144,49 +208,22 @@ export function Tonight({
         </div>
       </div>
       <div className="tw:min-h-0 tw:flex-1 tw:overflow-y-auto tw:border-t">
-        {shown.map((p) => (
-          <button
-            key={p.o.id}
-            type="button"
-            onClick={() => onPick(p.o.id)}
-            onDoubleClick={() => onFly(p.o.id)}
-            onMouseEnter={() => onHover(p.o.id)}
-            onMouseLeave={() => onHover(null)}
-            className={cn(
-              "atlas-row tw:flex tw:w-full tw:items-start tw:gap-2.5 tw:border-0 tw:border-b tw:border-border tw:bg-transparent tw:px-3 tw:py-2 tw:text-left tw:text-foreground tw:transition-colors tw:hover:bg-accent/60",
-              p.o.id === selected && "tw:bg-accent"
-            )}
-          >
-            <i className="tw:mt-1.5 tw:ml-1 tw:inline-block tw:size-2 tw:shrink-0 tw:rounded-full" style={{ background: KIND_COLOR[p.o.kind] ?? KIND_COLOR.other }} title={KIND_IT[p.o.kind]} />
-            <span className="tw:min-w-0 tw:flex-1">
-              <span className="tw:flex tw:items-center tw:gap-1.5 tw:text-[13px] tw:font-medium">
-                <span className="tw:truncate">
-                  {p.o.name}
-                  {p.o.common && <span className="tw:ml-1.5 tw:font-normal tw:text-muted-foreground">{p.o.common}</span>}
-                </span>
-                {p.o.captured && <Check className="tw:size-3.5 tw:shrink-0 tw:text-muted-foreground" aria-label="già fotografato" />}
-              </span>
-              <span className="tw:block tw:font-mono tw:text-[11.5px] tw:text-muted-foreground tw:tabular-nums">
-                <span className="tw:text-foreground">{fmtHours(p.usable)}</span> utili · servono ~{p.need} h
-              </span>
-              {p.win && (
-                <span className="tw:block tw:text-[11.5px]" title="Le ore che servono (o tutte quelle che ha) attorno al punto più alto: meno atmosfera e meno gradiente">
-                  <span className="tw:text-muted-foreground">meglio </span>
-                  <span className="tw:font-mono tw:tabular-nums" style={{ color: "#f0a640" }}>
-                    {fmtClock(p.win[0])}–{fmtClock(p.win[1])}
-                  </span>
-                  <span className="tw:text-muted-foreground">
-                    {" "}· più alto alle {fmtClock(p.n.best)} ({Math.round(p.n.bestAlt)}°)
-                  </span>
-                </span>
+        {sky.t.length > 0 && shown.length > 0 && BANDS.map((title, b) => {
+          const list = shown.filter((p) => p.band === b)
+          return (
+            <div key={b}>
+              <div className="tw:sticky tw:top-0 tw:z-10 tw:border-b tw:border-border tw:bg-background tw:px-3 tw:py-1 tw:text-[10.5px] tw:font-medium tw:tracking-wider tw:text-muted-foreground tw:uppercase">
+                {title} <span className="tw:font-normal tw:normal-case">· {list.length}</span>
+              </div>
+              {list.map(row)}
+              {!list.length && (
+                <p className="tw:m-0 tw:px-3 tw:py-2 tw:text-[11.5px] tw:text-muted-foreground">
+                  {sky.moon >= 0.4 && b < 2 ? `Con la Luna al ${Math.round(sky.moon * 100)}% i campi larghi non rendono: guarda le notti con meno Luna.` : "Niente per queste focali."}
+                </p>
               )}
-              <span className="tw:block tw:truncate tw:text-[11px] tw:text-muted-foreground">
-                sopra {MIN_ALT}° {fmtClock(p.n.from)}–{fmtClock(p.n.to === undefined ? undefined : p.n.to + 600000)}
-                {p.moonHurts && " · senza Luna solo le ore utili"}
-              </span>
-            </span>
-          </button>
-        ))}
+            </div>
+          )
+        })}
         {!shown.length && (
           <p className="tw:m-0 tw:px-3 tw:py-4 tw:text-[12.5px] tw:leading-relaxed tw:text-muted-foreground">
             {sky.t.length ? `Nessun oggetto di questo tipo resta sopra ${MIN_ALT}° per almeno un'ora e mezza di buio quella notte.` : "Quella notte non fa mai buio astronomico da qui."}
