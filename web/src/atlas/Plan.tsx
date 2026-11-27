@@ -41,7 +41,7 @@ export function SkyPreview({ id }: { id: string }) {
 
 const chartConfig = { h: { label: "ore", color: "#f0a640" } } satisfies ChartConfig
 
-function SiteEditor({ site, onSave, onClose }: { site: Site; onSave: (s: Site) => Promise<void>; onClose: () => void }) {
+export function SiteEditor({ site, onSave, onClose }: { site: Site; onSave: (s: Site) => Promise<void>; onClose: () => void }) {
   const [name, setName] = React.useState(site.name)
   const [lat, setLat] = React.useState(String(site.lat))
   const [lon, setLon] = React.useState(String(site.lon))
@@ -97,9 +97,11 @@ function SiteEditor({ site, onSave, onClose }: { site: Site; onSave: (s: Site) =
 }
 
 /** "Quanto integrare" and "Quando": hours for a good result, best months and tonight from the observing site */
-export function Plan({ o, site, onSite }: { o: AtlasObject; site: Site; onSite: (s: Site) => Promise<void> }) {
+export function Plan({ o, site, onSite, day }: { o: AtlasObject; site: Site; onSite: (s: Site) => Promise<void>; day?: Date }) {
   const [editing, setEditing] = React.useState(false)
-  const vis = React.useMemo(() => visibility(o, site), [o.ra, o.dec, site.lat, site.lon]) // eslint-disable-line react-hooks/exhaustive-deps
+  const when = day ?? new Date()
+  const today = when.toDateString() === new Date().toDateString()
+  const vis = React.useMemo(() => visibility(o, site, when), [o.ra, o.dec, site.lat, site.lon, when.toDateString()]) // eslint-disable-line react-hooks/exhaustive-deps
   const adv = React.useMemo(() => advice(o), [o])
   const now = new Date().getMonth()
   const rows = vis.months.map((h, m) => ({ m: MONTHS[m][0].toUpperCase(), name: MONTHS[m], h: Math.round(h * 10) / 10, i: m }))
@@ -192,7 +194,7 @@ export function Plan({ o, site, onSite }: { o: AtlasObject; site: Site; onSite: 
             <div className="tw:mt-1.5 tw:flex tw:items-start tw:gap-1.5 tw:text-[12px] tw:leading-snug tw:text-muted-foreground">
               <Moon className="tw:mt-px tw:size-3.5 tw:shrink-0" />
               <span>
-                Stanotte:{" "}
+                {today ? "Stanotte" : `La notte del ${when.toLocaleDateString("it-IT", { day: "numeric", month: "long" })}`}:{" "}
                 {t.good > 0 ? (
                   <>
                     <span className="tw:text-foreground">{fmtHours(t.good)}</span> utili, {fmtClock(t.from)}–{fmtClock(t.to)}

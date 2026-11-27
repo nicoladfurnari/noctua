@@ -35,11 +35,55 @@ export function moonLit(t: number) {
 
 export const MIN_ALT = 30 // degrees: lower than this the sky is thick and the gradients strong
 
+
+/** the Moon, low precision (~1-2 deg, no parallax): enough to know whether it is up */
+function moonRaDec(jd: number): [number, number] {
+  const d = jd - 2451545
+  const L = 218.316 + 13.176396 * d
+  const M = (134.963 + 13.064993 * d) * RAD
+  const F = (93.272 + 13.22935 * d) * RAD
+  const lon = (L + 6.289 * Math.sin(M)) * RAD
+  const lat = 5.128 * Math.sin(F) * RAD
+  const eps = 23.439 * RAD
+  const x = Math.cos(lat) * Math.cos(lon)
+  const y = Math.cos(eps) * Math.cos(lat) * Math.sin(lon) - Math.sin(eps) * Math.sin(lat)
+  const z = Math.sin(eps) * Math.cos(lat) * Math.sin(lon) + Math.cos(eps) * Math.sin(lat)
+  return [((Math.atan2(y, x) / RAD) % 360 + 360) % 360, Math.asin(z) / RAD]
+}
+
+const STEP = 10 * 60000
+
+/** the dark part of one night, worked out once and shared by every object: the moments (every 10 minutes) of
+ *  astronomical night, their local sidereal time and whether the Moon is up then */
+export type NightSky = { day: Date; t: number[]; lst: number[]; moonUp: boolean[]; moon: number; dark: number }
+
+/** the night that starts at local noon of `day` (a Date in the browser's time zone) */
+export function nightSky(site: Site, day: Date): NightSky {
+  const t0 = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).getTime()
+  const t: number[] = []
+  const lst: number[] = []
+  const moonUp: boolean[] = []
+  for (let x = t0; x < t0 + 86400000; x += STEP) {
+    const jd = jdOf(x)
+    const l = lstOf(jd, site.lon)
+    const [sra, sdec] = sunRaDec(jd)
+    if (altitude(sra, sdec, site.lat, l) > -18) continue
+    const [mra, mdec] = moonRaDec(jd)
+    t.push(x)
+    lst.push(l)
+    moonUp.push(altitude(mra, mdec, site.lat, l) > 0)
+  }
+  const moon = moonLit(t0 + 12 * 3600000)
+  return { day, t, lst, moonUp, moon, dark: (t.length * STEP) / 3600000 }
+}
+
 export type Night = {
   /** hours of astronomical night (Sun below -18 deg) */
   dark: number
   /** hours of astronomical night with the target above MIN_ALT */
   good: number
+  /** of those, hours with the Moon below the horizon (or a thin crescent) */
+  moonless: number
   /** first and last good moment (ms), when good > 0 */
   from?: number
   to?: number
@@ -48,31 +92,29 @@ export type Night = {
   bestAlt: number
 }
 
-/** the night that starts at local noon of `day` (a Date in the browser's time zone) */
-export function night(o: { ra: number; dec: number }, site: Site, day: Date): Night {
-  const t0 = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).getTime()
-  const step = 10 * 60000
-  let dark = 0
+export function nightOf(o: { ra: number; dec: number }, site: Site, ns: NightSky): Night {
   let good = 0
+  let moonless = 0
   let from: number | undefined
   let to: number | undefined
   let best: number | undefined
   let bestAlt = -90
-  for (let t = t0; t < t0 + 86400000; t += step) {
-    const jd = jdOf(t)
-    const lst = lstOf(jd, site.lon)
-    const [sra, sdec] = sunRaDec(jd)
-    if (altitude(sra, sdec, site.lat, lst) > -18) continue
-    dark += step
-    const a = altitude(o.ra, o.dec, site.lat, lst)
-    if (a > bestAlt) [bestAlt, best] = [a, t]
+  const thin = ns.moon < 0.15
+  for (let i = 0; i < ns.t.length; i++) {
+    const a = altitude(o.ra, o.dec, site.lat, ns.lst[i])
+    if (a > bestAlt) [bestAlt, best] = [a, ns.t[i]]
     if (a >= MIN_ALT) {
-      good += step
-      from ??= t
-      to = t
+      good += STEP
+      if (thin || !ns.moonUp[i]) moonless += STEP
+      from ??= ns.t[i]
+      to = ns.t[i]
     }
   }
-  return { dark: dark / 3600000, good: good / 3600000, from, to, best, bestAlt }
+  return { dark: ns.dark, good: good / 3600000, moonless: moonless / 3600000, from, to, best, bestAlt }
+}
+
+export function night(o: { ra: number; dec: number }, site: Site, day: Date): Night {
+  return nightOf(o, site, nightSky(site, day))
 }
 
 export const MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
@@ -131,7 +173,7 @@ export type Advice = {
 // hours for a good result with a small refractor and a cooled camera, from a moderately dark sky
 const BASE: Record<string, number> = { galaxy: 8, globular: 2, cluster: 1, nebula: 5, dark: 10, remnant: 8, planetary: 3, star: 1, other: 4 }
 // typical surface brightness (mag/arcsec^2) behind those hours, for the kinds whose catalogue magnitude is reliable
-const SB_REF: Record<string, number> = { galaxy: 22, globular: 19.5, planetary: 19 }
+const SB_REF: Record<string, number> = { galaxy: 22, globular: 21, planetary: 19 }
 
 const nice = (h: number) => (h < 2 ? Math.round(h * 2) / 2 : h < 10 ? Math.round(h) : Math.round(h / 5) * 5)
 
@@ -165,4 +207,43 @@ export function advice(o: AtlasObject): Advice {
   if (maj > 0 && maj < 8) tips.push(`Piccolo (${maj.toFixed(maj < 3 ? 1 : 0)}′): serve focale lunga (800 mm o più) o un forte ritaglio.`)
   if (maj > 100) tips.push(`Grande (${(maj / 60).toFixed(1)}°): focale corta (400 mm o meno) o un mosaico.`)
   return { good, great, tips }
+}
+
+// ------------------------------------------------------------------ what to photograph on a given night
+
+/** subjects that suffer from moonlight: shot in broadband, so only the hours without the Moon count */
+export const wantsDarkSky = (o: AtlasObject) => o.kind === "galaxy" || o.kind === "dark" || o.type === "RfN"
+
+export type Pick = {
+  o: AtlasObject
+  n: Night
+  /** hours that count on that night: above MIN_ALT in the dark, without the Moon for galaxies and the like */
+  usable: number
+  /** hours for a good result (advice) */
+  need: number
+  moonHurts: boolean
+  score: number
+}
+
+/** the targets worth shooting on the night of `day`, best first. Ranked by the usable hours, how high the
+ *  object gets (less sky to look through) and whether it is still to do; at least an hour and a half. */
+export function bestTargets(objects: AtlasObject[], site: Site, day: Date): { picks: Pick[]; sky: NightSky } {
+  const sky = nightSky(site, day)
+  const picks: Pick[] = []
+  for (const o of objects) {
+    if (o.kind === "star" || o.kind === "other") continue
+    const n = nightOf(o, site, sky)
+    if (n.good < 1.5) continue
+    const dark = wantsDarkSky(o)
+    const usable = dark ? n.moonless : n.good
+    if (usable < 1.5) continue
+    const need = advice(o).good
+    const height = 0.5 + 0.5 * Math.sin(Math.max(MIN_ALT, n.bestAlt) * RAD)
+    // a night that covers what the target needs counts fully; more hours than that add little
+    const cover = Math.min(usable, need) + 0.25 * Math.max(0, usable - need)
+    const score = cover * height * (o.captured ? 0.55 : 1)
+    picks.push({ o, n, usable, need, moonHurts: dark && n.moonless < n.good - 0.4, score })
+  }
+  picks.sort((a, b) => b.score - a.score)
+  return { picks, sky }
 }

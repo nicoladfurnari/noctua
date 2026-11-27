@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 
 import { fmtExposure, fmtLy, fmtLyShort, fmtRaDec, KIND_COLOR, KIND_IT, lightLeft, type AtlasObject, type AtlasScene } from "./format"
 import { Plan, SkyPreview } from "./Plan"
+import { Tonight } from "./Tonight"
 import { GALACTIC_CENTRE, photoSize, Scene, type Goal, type Layers, type View } from "./Scene"
 import { SITE_DEFAULT, type Site } from "./sky"
 
@@ -178,6 +179,7 @@ export function Atlas({ scene, active, thumbUrl, focus, onAdd, onRefresh, onRemo
   const [dist, setDist] = React.useState(9000)
   const [query, setQuery] = React.useState("")
   const [tab, setTab] = React.useState("got")
+  const [day, setDay] = React.useState(() => new Date())
   const box = React.useRef<HTMLDivElement>(null)
   const [height, setHeight] = React.useState(700)
 
@@ -350,9 +352,12 @@ export function Atlas({ scene, active, thumbUrl, focus, onAdd, onRefresh, onRemo
           </div>
         </div>
         <Tabs value={tab} onValueChange={setTab} className="tw:min-h-0 tw:flex-1 tw:gap-0">
-          <TabsList className="tw:m-2 tw:grid tw:h-8 tw:grid-cols-2 tw:bg-muted">
+          <TabsList className="tw:m-2 tw:grid tw:h-8 tw:grid-cols-3 tw:bg-muted">
             <TabsTrigger value="got" className="atlas-tab tw:text-[12.5px]">
-              Fotografati {got.length ? `· ${got.length}` : ""}
+              Fatti {got.length ? `· ${got.length}` : ""}
+            </TabsTrigger>
+            <TabsTrigger value="night" className="atlas-tab tw:text-[12.5px]" title="I soggetti migliori per una notte, dal tuo luogo">
+              Stanotte
             </TabsTrigger>
             <TabsTrigger value="cat" className="atlas-tab tw:text-[12.5px]">
               Catalogo
@@ -366,6 +371,11 @@ export function Atlas({ scene, active, thumbUrl, focus, onAdd, onRefresh, onRemo
                 Ancora nessun bersaglio. Al termine di uno stacking o di un export il soggetto compare qui e sulla mappa, alla sua distanza
                 reale. Per le immagini già fatte usa <b className="tw:text-foreground">Aggiungi immagine</b>.
               </p>
+            )}
+          </TabsContent>
+          <TabsContent value="night" className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
+            {tab === "night" && (
+              <Tonight objects={objects} site={site} onSite={saveSite} day={day} onDay={setDay} selected={selected} onPick={pick} onFly={flyTo} onHover={setHovered} />
             )}
           </TabsContent>
           <TabsContent value="cat" className="tw:flex tw:min-h-0 tw:flex-1 tw:flex-col">
@@ -599,7 +609,7 @@ export function Atlas({ scene, active, thumbUrl, focus, onAdd, onRefresh, onRemo
                 Avvicinati
               </Btn>
             </div>
-            <Plan o={sel} site={site} onSite={saveSite} />
+            <Plan o={sel} site={site} onSite={saveSite} day={day} />
             {sel.captured && sel.sessions && (
               <div className="tw:mt-3 tw:border-t tw:pt-2">
                 <div className="tw:mb-1 tw:text-[10.5px] tw:tracking-[0.14em] tw:text-muted-foreground tw:uppercase">Risultati</div>
