@@ -14,11 +14,11 @@ D65 = (0.3127, 0.3290)
 D50_XYZ = (0.9642, 1.0, 0.8249)
 
 SPACES = {
-    "srgb": {"desc": "sRGB IEC61966-2.1 (AstroForge)", "primaries": ((0.64, 0.33), (0.30, 0.60), (0.15, 0.06)),
+    "srgb": {"desc": "sRGB IEC61966-2.1 (Noctua)", "primaries": ((0.64, 0.33), (0.30, 0.60), (0.15, 0.06)),
              "trc": "srgb"},
-    "display_p3": {"desc": "Display P3 (AstroForge)", "primaries": ((0.680, 0.320), (0.265, 0.690), (0.150, 0.060)),
+    "display_p3": {"desc": "Display P3 (Noctua)", "primaries": ((0.680, 0.320), (0.265, 0.690), (0.150, 0.060)),
                    "trc": "srgb"},
-    "adobe_rgb": {"desc": "Adobe RGB (1998) compatible (AstroForge)",
+    "adobe_rgb": {"desc": "Adobe RGB (1998) compatible (Noctua)",
                   "primaries": ((0.64, 0.33), (0.21, 0.71), (0.15, 0.06)), "trc": 563 / 256},
 }
 ALIASES = {"sRGB": "srgb", "p3": "display_p3", "displayp3": "display_p3", "display-p3": "display_p3",

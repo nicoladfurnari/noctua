@@ -69,10 +69,10 @@ Da riga di comando:
 ```
 
 **Master di calibrazione**: nella GUI, scheda Calibrazione, "+ File per creare i master" (bias/dark/flat grezzi) o
-"+ Master già pronti" (PixInsight, NINA, AstroForge). "Crea i master…" li crea subito dai grezzi con i parametri
+"+ Master già pronti" (PixInsight, NINA, Noctua). "Crea i master…" li crea subito dai grezzi con i parametri
 (rigetto e sigma, Superbias, mappa dei difetti del sensore, un flat per notte, formato XISF/FITS, libreria) e un
 rapporto di qualità; "Usa questi master" li mette tra i pronti. Da riga di comando:
-`python -m astroforge masters "D:\Astro\QHY163M\#MASTERS" -o "D:\Astro\QHY163M\AstroForge masters" --superbias`.
+`python -m astroforge masters "D:\Astro\QHY163M\#MASTERS" -o "D:\Astro\QHY163M\Noctua masters" --superbias`.
 Una cartella unica con tutto va bene: i bias si separano per esposizione (si usa il più corto) e i flat per notte.
 
 Altre opzioni di `stack`: `--debayer rcd|bilinear|ea` (RCD predefinito),

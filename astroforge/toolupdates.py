@@ -59,7 +59,7 @@ def latest_releases(fetch=None, timeout=10):
                 truststore.inject_into_ssl()
             except ImportError:
                 pass
-            req = urllib.request.Request(url, headers={"User-Agent": "AstroForge"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Noctua"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read().decode("utf-8", "replace")
     try:

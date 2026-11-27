@@ -1,5 +1,6 @@
 """GUI server endpoints: DBE samples on the preview, blink zoom crops, job queue (FIFO, cancel, history), step masks,
 presets, network mode (token, local-only config, session folders)."""
+import os
 import io as _io
 import json
 import time
@@ -671,3 +672,26 @@ def test_quick_viewer_fixes_a_wrong_header_pattern(tmp_path):
     fits.PrimaryHDU((cfa * 65535).astype(np.uint16), fits.Header({"BAYERPAT": "GRBG"})).writeto(p)
     info = json.loads(client.get("/api/view", params={"path": str(p), "side": 400}).headers["X-Info"])
     assert info["bayer"] == "RGGB"
+
+
+def test_masters_dir_keeps_the_folder_made_before_the_rename(tmp_path):
+    from astroforge.gui.server import masters_dir
+    assert masters_dir(tmp_path).name == "Noctua masters"
+    (tmp_path / "AstroForge masters").mkdir()
+    assert masters_dir(tmp_path).name == "AstroForge masters"
+
+
+def test_a_port_left_in_time_wait_by_a_stopped_server_is_free():
+    """Linux: stopping Noctua leaves its connections in TIME_WAIT; restarting at once must not see the port busy."""
+    import socket
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) if os.name != "nt" else None
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen()
+    cli = socket.create_connection(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    conn.close()                     # the server side closes first: its socket goes to TIME_WAIT
+    srv.close()
+    cli.close()
+    assert server._port_free("127.0.0.1", port)

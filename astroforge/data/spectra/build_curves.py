@@ -123,7 +123,7 @@ def main(out=Path(__file__).with_name("curves.csv")):
         cols[f"filter:{f}"] = v
     names = list(cols)
     data = np.column_stack([WL] + [np.clip(cols[n], 0, 1) for n in names])
-    header = ("# AstroForge built-in spectral curves - APPROXIMATIONS, not manufacturer data "
+    header = ("# Noctua built-in spectral curves - APPROXIMATIONS, not manufacturer data "
               "(see build_curves.py)\nwavelength_nm," + ",".join(names))
     np.savetxt(out, data, delimiter=",", header=header, comments="", fmt=["%.0f"] + ["%.4f"] * len(names))
     print(f"wrote {out} ({len(names)} curves)")

@@ -179,7 +179,7 @@ def query_gaia(ra, dec, radius, mag_limit=14, timeout=60, url=VIZIER_TAP, max_ro
          f"WHERE 1=CONTAINS(POINT('ICRS', \"RA_ICRS\", \"DE_ICRS\"), CIRCLE('ICRS', {ra:.6f}, {dec:.6f}, {radius:.5f})) "
          f'AND "Gmag" < {mag_limit:g} AND "BP-RP" IS NOT NULL')
     data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": q}).encode()
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": "AstroForge"})
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "Noctua"})
     with net.urlopen(req, timeout=timeout) as r:
         text = r.read().decode("utf-8", "replace")
     rows = list(csv.reader(_io.StringIO(text)))
@@ -241,7 +241,7 @@ def query_apass(ra, dec, radius, mag_limit=15, timeout=60, url=VIZIER_TAP, max_r
          f"WHERE 1=CONTAINS(POINT('ICRS', \"RAJ2000\", \"DEJ2000\"), CIRCLE('ICRS', {ra:.6f}, {dec:.6f}, {radius:.5f})) "
          f'AND ("Vmag" < {mag_limit:g} OR ("Vmag" IS NULL AND "r\'mag" < {mag_limit:g}))')
     data = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": q}).encode()
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": "AstroForge"})
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "Noctua"})
     with net.urlopen(req, timeout=timeout) as r:
         text = r.read().decode("utf-8", "replace")
     rows = list(csv.reader(_io.StringIO(text)))

@@ -134,9 +134,9 @@ def read_frame(path, keywords=()):
     return f
 
 
-# output folders of PixInsight WBPP, Siril, DSS, APT and AstroForge itself: never raw frames
+# output folders of PixInsight WBPP, Siril, DSS, APT and Noctua itself: never raw frames
 SKIP_DIRS = {"calibrated", "registered", "master", "masters", "debayered", "logs", "apt_thumbs", "process",
-             "astroforge", "work", "edit", "cosmetized", "measured", "fastintegration"}
+             "astroforge", "noctua", "work", "edit", "cosmetized", "measured", "fastintegration"}
 
 
 def scan(folder, recursive=True, keywords=()):

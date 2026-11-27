@@ -212,7 +212,7 @@ SKYVIEW = "https://skyview.gsfc.nasa.gov/current/cgi/runquery.pl"
 def _get(url, timeout):
     import urllib.request
     from . import net
-    req = urllib.request.Request(url, headers={"User-Agent": "AstroForge"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Noctua"})
     with net.urlopen(req, timeout=timeout) as r:
         raw = r.read()
     if raw[:2] != bytes([0xFF, 0xD8]):

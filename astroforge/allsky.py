@@ -72,7 +72,7 @@ def hips_url(hips, wcs_dict):
 
 
 def _download(url, timeout):
-    req = urllib.request.Request(url, headers={"User-Agent": "AstroForge"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Noctua"})
     with net.urlopen(req, timeout=timeout) as r:
         return r.read()
 

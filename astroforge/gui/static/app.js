@@ -2253,7 +2253,11 @@ $("#mkReset").onclick = () => { state.masterTypes = JSON.parse(JSON.stringify(mk
 $("#mk_stack").onchange = e => { state.masterForStack = e.target.checked; save(); };
 $("#openMasters").onclick = async () => {
   await mkLoadDefaults();
-  if (!$("#mk_out").value && state.calibration.length) $("#mk_out").value = state.calibration[0].replace(/[\\/]+$/, "") + "\\AstroForge masters";
+  if (!$("#mk_out").value && state.calibration.length) {
+    const base = state.calibration[0].replace(/[\\/]+$/, "");
+    const had = await api(`/api/browse?path=${encodeURIComponent(base)}`).then(d => d.dirs.includes("AstroForge masters"), () => false);
+    $("#mk_out").value = base + (had ? "\\AstroForge masters" : "\\Noctua masters");   // le cartelle di prima del nome Noctua restano
+  }
   $("#mk_stack").checked = !!state.masterForStack;
   $("#mkStatus").textContent = state.calibration.length ? `Cartelle: ${state.calibration.join(" · ")}`
     : "Nessun file grezzo: puoi impostare i parametri (anche per lo stacking), per creare i master aggiungi «+ File per creare i master».";

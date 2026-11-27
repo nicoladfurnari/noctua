@@ -1,5 +1,5 @@
 @echo off
-rem Noctua (AstroForge) - installazione con doppio clic. Tutto il lavoro lo fa lo script PowerShell qui sotto.
+rem Noctua - installazione con doppio clic. Tutto il lavoro lo fa lo script PowerShell qui sotto.
 rem Cartella: %LOCALAPPDATA%\AstroForge (o la variabile ASTROFORGE_DIR). Si puo' rilanciare: aggiorna e ripara.
 set "AF_SELF=%~f0"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Get-Content -Raw -LiteralPath $env:AF_SELF; $i = $s.IndexOf('#' + 'PS1START'); Invoke-Expression $s.Substring($i)"

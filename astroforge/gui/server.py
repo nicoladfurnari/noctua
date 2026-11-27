@@ -908,6 +908,12 @@ def reset():
     return {"ok": True, "freed": n}
 
 
+def masters_dir(base):
+    """Default output folder of "Crea i master": "Noctua masters", or the "AstroForge masters" made before the rename."""
+    old = Path(base) / "AstroForge masters"
+    return old if old.is_dir() else Path(base) / "Noctua masters"
+
+
 @router.post("/api/masters")
 def masters_job(request: Request, body: dict):
     """Queue "Crea i master": body = {folders: [...], out_dir, options: {...}} (stack.makemasters)."""
@@ -915,7 +921,7 @@ def masters_job(request: Request, body: dict):
     folders = [f for f in body.get("folders") or [] if f]
     if not folders:
         raise HTTPException(400, "scegli almeno una cartella con i file di calibrazione")
-    out_dir = body.get("out_dir") or str(Path(folders[0]) / "AstroForge masters")
+    out_dir = body.get("out_dir") or str(masters_dir(folders[0]))
     _add_roots(request, folders + [out_dir])
     opts = {k: v for k, v in (body.get("options") or {}).items() if k in MASTER_DEFAULTS}
     for kind in TYPE_DEFAULTS:            # per type (the PixInsight ImageIntegration settings of each master)
@@ -1666,6 +1672,11 @@ def _lan_ip():
 
 def _port_free(host, port):
     s = socket.socket(socket.AF_INET6 if ":" in host.strip("[]") else socket.AF_INET)
+    if os.name != "nt":
+        # like uvicorn: on Linux the connections of the server just stopped stay in TIME_WAIT for a minute and,
+        # without SO_REUSEADDR, the port looked busy: a restart from HomePilot gave up after 30 s. (On Windows
+        # SO_REUSEADDR would let two servers share the port: not set there, TIME_WAIT does not block a bind.)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         s.bind((host.strip("[]") if host not in ("", "localhost") else "127.0.0.1", port))
         return True

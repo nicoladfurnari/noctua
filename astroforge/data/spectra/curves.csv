@@ -1,4 +1,4 @@
-# AstroForge built-in spectral curves - APPROXIMATIONS, not manufacturer data (see build_curves.py)
+# Noctua built-in spectral curves - APPROXIMATIONS, not manufacturer data (see build_curves.py)
 wavelength_nm,sensor:sony_color:R,sensor:sony_color:G,sensor:sony_color:B,sensor:panasonic_color:R,sensor:panasonic_color:G,sensor:panasonic_color:B,qe:sony_fsi,qe:mn34230_mono,qe:imx_mono,filter:uv_ir_cut,filter:l_pro,filter:l_enhance,filter:l_extreme,filter:baader_l,filter:baader_r,filter:baader_g,filter:baader_b,filter:astronomik_l,filter:astronomik_r,filter:astronomik_g,filter:astronomik_b,filter:ha_7nm,filter:oiii_7nm,filter:sii_7nm
 330,0.0063,0.0054,0.0211,0.0075,0.0060,0.0180,0.1800,0.2000,0.3800,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000
 331,0.0064,0.0055,0.0230,0.0075,0.0061,0.0196,0.1828,0.2026,0.3854,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000
